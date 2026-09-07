@@ -6,9 +6,9 @@
 
 *A multi-agent AI system that automates the translation of pharmaceutical quality events into regulatory actions.*
 
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9+-3776AB?logo=python&logoColor=white)](https://python.org)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![LangGraph](https://img.shields.io/badge/LangGraph-0.6+-1C3C3C?logo=langchain&logoColor=white)](https://github.com/langchain-ai/langgraph)
+[![LangGraph](https://img.shields.io/badge/LangGraph-0.2+-1C3C3C?logo=langchain&logoColor=white)](https://github.com/langchain-ai/langgraph)
 [![Groq](https://img.shields.io/badge/Groq-llama--3.3--70b-F55036)](https://groq.com)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://docker.com)
 
@@ -45,13 +45,13 @@ Six specialized agents orchestrated by a **deterministic supervisor** — not a 
 |-------|------|---------------|
 | **Supervisor** | Deterministic | Routes tasks based on pipeline state |
 | **QMS Extraction** | Deterministic | Fetches change control data from Veeva Vault API |
-| **Regulatory Assessment** | Hybrid | SUPAC/EMA classification (rules) + LLM gap analysis |
+| **Regulatory Assessment** | Hybrid | SUPAC / 21 CFR 314.70 / EMA classification (rules) + LLM gap analysis |
 | **Dossier Structuring** | LLM-Powered | Drafts ICH M4Q(R2) Module 2.3 + Module 3 content |
 | **PV E2B(R3)** | Deterministic | Generates HL7 v3 XML for adverse event reporting |
 | **Critic** | Deterministic | Validates all outputs; reflection loop (max 2x) |
 
 ### 📊 Deterministic Regulatory Classification
-SUPAC and EMA variation rules are **JSON-based, not LLM-generated** — ensuring reproducible, auditable outcomes required for GxP environments.
+SUPAC, 21 CFR 314.70, and EMA variation rules are **JSON-based, not LLM-generated** — ensuring reproducible, auditable outcomes required for GxP environments.
 
 ### 📄 ICH M4Q(R2) Dossier Drafting
 LLM-powered drafting of eCTD sections organized by the **DMCS ontology** (Description, Manufacture, Control, Storage) for both Drug Substance and Drug Product.
@@ -199,7 +199,7 @@ The system ships with **4 pre-built change control scenarios**:
 
 ## Regulatory Standards Referenced
 
-- **FDA SUPAC** — Scale-Up and Post-Approval Changes (IR, MR, SS)
+- **FDA SUPAC & 21 CFR 314.70** — Scale-Up and Post-Approval Changes (IR, MR, SS) and general post-approval manufacturing/analytical changes
 - **EMA Variation Regulation** — Type IA, IB, II classification
 - **ICH M4Q(R2)** — Common Technical Document, Quality module
 - **ICH E2B(R3)** — Electronic transmission of ICSRs
