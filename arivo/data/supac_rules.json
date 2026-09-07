@@ -95,5 +95,92 @@
       }
     }
   },
+  "supac_general": {
+    "name": "FDA Post-Approval Changes — 21 CFR 314.70 (General / Non-SUPAC Dosage Forms)",
+    "note": "SUPAC guidances cover IR/MR solids and nonsterile semisolids only. Other dosage forms (parenteral, sterile, inhalation, etc.) and analytical method changes are classified against the general post-approval change regulations.",
+    "categories": {
+      "components_composition": {
+        "level_1": {
+          "description": "Change within registered specifications, or excipient grade change meeting the same USP-NF monograph",
+          "filing": "Annual Report",
+          "tests": ["Release testing per registered specification"],
+          "documentation": ["Updated batch records", "Excipient CoA comparison"]
+        },
+        "level_2": {
+          "description": "Moderate change with demonstrated equivalency (alternative excipient grade, minor adjustment within validated envelope)",
+          "filing": "CBE-30",
+          "tests": ["Release testing", "Comparative performance testing", "3-month accelerated stability"],
+          "documentation": ["Equivalency data", "Stability protocol and data", "Updated specifications"]
+        },
+        "level_3": {
+          "description": "Major change potentially affecting product quality, safety or efficacy (qualitative/quantitative composition change beyond registered ranges)",
+          "filing": "PAS",
+          "tests": ["Full release testing", "Comparative stability (accelerated + long-term)", "Process validation (as applicable)"],
+          "documentation": ["Complete chemistry review", "Full stability data", "Updated batch records and specifications"]
+        }
+      },
+      "manufacturing_site": {
+        "level_1": {
+          "description": "Site change within the same contiguous campus with same equipment, processes and controls",
+          "filing": "Annual Report",
+          "tests": ["One batch release testing"],
+          "documentation": ["Updated batch records"]
+        },
+        "level_2": {
+          "description": "Site change to a different facility with similar equipment and no process changes",
+          "filing": "CBE-30",
+          "tests": ["Release testing on one batch", "Comparative analytical profile", "3-month accelerated stability"],
+          "documentation": ["Site comparison table", "Equipment equivalence assessment", "Stability protocol"]
+        },
+        "level_3": {
+          "description": "Site change involving different equipment design/process, new site type, or transfer in response to quality issues",
+          "filing": "PAS",
+          "tests": ["Three batch release testing", "Process validation / media fills (as applicable)", "Comparative stability (6-month accelerated + long-term)"],
+          "documentation": ["Complete site comparison", "Process validation report", "Equipment qualification", "Full stability data", "GMP certification"]
+        }
+      },
+      "manufacturing_process": {
+        "level_1": {
+          "description": "Process changes within approved/registered ranges, minor equipment adjustments",
+          "filing": "Annual Report",
+          "tests": ["Release testing per registered specification"],
+          "documentation": ["Updated batch records"]
+        },
+        "level_2": {
+          "description": "Process parameter changes beyond approved ranges using equipment of same design and operating principle",
+          "filing": "CBE-30",
+          "tests": ["Release testing", "Enhanced in-process controls", "3-month accelerated stability"],
+          "documentation": ["Process change justification", "Equipment comparison", "Stability data"]
+        },
+        "level_3": {
+          "description": "Change to different equipment design/principle, or process change made in response to a quality defect (e.g., OOS result, batch rejection) potentially affecting critical quality attributes",
+          "filing": "PAS",
+          "tests": ["Full release testing", "Process validation (3 batches)", "Comparative product quality characterization", "12-month stability commitment"],
+          "documentation": ["Complete process validation protocol and report", "Root cause analysis summary", "CAPA effectiveness verification", "Full stability data"]
+        }
+      },
+      "analytical_method": {
+        "level_1": {
+          "description": "Tightening of specification limits, administrative method updates, or editorial revisions",
+          "filing": "Annual Report",
+          "tests": ["Verification run under updated method"],
+          "documentation": ["Updated method and specification documents"]
+        },
+        "level_2": {
+          "description": "Alternative analytical procedure demonstrated equivalent per ICH Q2(R2) (precision, accuracy, linearity, specificity)",
+          "filing": "CBE-30",
+          "tests": ["Method validation per ICH Q2(R2)", "Cross-validation against registered method", "Forced degradation comparison"],
+          "documentation": ["Method validation report", "Equivalency study data", "Updated method details"]
+        },
+        "level_3": {
+          "description": "New analyte or new specification, or any change that decreases the assurance of product quality",
+          "filing": "PAS",
+          "tests": ["Full method validation per ICH Q2(R2)", "Multi-batch application data", "Stability-indicating capability demonstration"],
+          "documentation": ["Complete validation package", "Rationale for new specification", "Regulatory commitment updates"]
+        }
+      }
+    },
+    "multi_change_rule": "When multiple changes are made simultaneously, the highest level change determines the overall filing requirement."
+  },
   "filing_hierarchy": ["Annual Report", "CBE-0", "CBE-30", "PAS"]
 }

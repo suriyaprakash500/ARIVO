@@ -6,6 +6,7 @@ Uses deterministic rules for classification + LLM for gap analysis narrative.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -32,6 +33,25 @@ You MUST:
 Do NOT hallucinate regulatory requirements. Stick to what SUPAC and EMA guidelines actually require."""
 
 
+def _strip_leading_label(text: str) -> str:
+    """Strip header labels / markdown / numbering from the START of a section only.
+
+    The pattern is anchored (^) and applied exactly once (count=1), so body
+    content such as decimal values ("1.5%") or numbered lists is never modified.
+    """
+    s = text.strip()
+    s = re.sub(
+        r"^[\s#>*_-]*(?:\d+[.)]\s*)?"
+        r"(?:GAP\s+ANALYSIS|STRATEGY\s+(?:SUMMARY|RECOMMENDATION))"
+        r"\s*[:\-]?\s*",
+        "",
+        s,
+        flags=re.IGNORECASE,
+        count=1,
+    )
+    return s.strip().lstrip(":").strip("*_ ").strip()
+
+
 def regulatory_assessment_node(state: ArivoState) -> dict[str, Any]:
     """Assess the regulatory impact of the extracted change control."""
     now = datetime.now(timezone.utc).isoformat()
@@ -51,10 +71,19 @@ def regulatory_assessment_node(state: ArivoState) -> dict[str, Any]:
     if products:
         dosage_form = products[0].get("dosage_form", "")
 
+    # Give the rules engine the full change context (not just the summary
+    # description) so its keyword heuristics have real signal to work with.
+    classifier_input = "\n".join(filter(None, [
+        qms_data.get("description", ""),
+        f"Current state: {qms_data.get('current_state', '')}",
+        f"Proposed state: {qms_data.get('proposed_state', '')}",
+        f"Justification: {qms_data.get('justification', '')}",
+    ]))
+
     supac_result = classify_supac(
         change_category=qms_data.get("change_category", ""),
         dosage_form=dosage_form,
-        change_description=qms_data.get("description", ""),
+        change_description=classifier_input,
     )
 
     ema_result = classify_ema(supac_result["filing_type"])
@@ -110,15 +139,17 @@ Provide:
             HumanMessage(content=_SYSTEM_PROMPT),
             HumanMessage(content=prompt),
         ])
-        # Split response into gap analysis and strategy
+        # Split response into gap analysis and strategy sections.
+        # Single anchored split + start-of-section label stripping — never
+        # global replaces, which previously corrupted body text (e.g. "1.5%").
         full_text = response.content
-        if "STRATEGY SUMMARY" in full_text.upper():
-            parts = full_text.upper().split("STRATEGY SUMMARY")
-            gap_idx = full_text.upper().find("STRATEGY SUMMARY")
-            gap_analysis = full_text[:gap_idx].replace("GAP ANALYSIS", "").replace("1.", "").strip().strip(":")
-            strategy_summary = full_text[gap_idx:].replace("STRATEGY SUMMARY", "").strip().strip(":")
+        marker = "STRATEGY SUMMARY"
+        gap_idx = full_text.upper().find(marker)
+        if gap_idx != -1:
+            gap_analysis = _strip_leading_label(full_text[:gap_idx])
+            strategy_summary = _strip_leading_label(full_text[gap_idx + len(marker):])
         else:
-            gap_analysis = full_text
+            gap_analysis = _strip_leading_label(full_text)
             strategy_summary = f"Recommended filing: {supac_result['filing_type']} based on SUPAC Level {supac_result['level']} classification."
     except Exception as e:
         gap_analysis = f"LLM analysis unavailable ({e}). Deterministic classification applied."

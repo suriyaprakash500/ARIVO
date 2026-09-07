@@ -36,8 +36,14 @@ def supervisor_node(state: ArivoState) -> dict[str, Any]:
     has_e2b = bool(state.get("e2b_xml"))
     critic_pass = state.get("critic_pass", False)
     current = state.get("current_agent", "")
+    upstream_error = state.get("status") == "error"
 
-    if not has_qms:
+    if upstream_error:
+        # Terminal error state — do NOT loop back (prevents infinite
+        # qms_extraction ↔ supervisor cycles on invalid/missing data).
+        next_agent = "END"
+        reason = "Upstream agent reported an error — halting pipeline"
+    elif not has_qms:
         next_agent = "qms_extraction"
         reason = "No QMS data available — initiating extraction"
     elif not has_assessment:
@@ -59,12 +65,19 @@ def supervisor_node(state: ArivoState) -> dict[str, Any]:
         next_agent = "END"
         reason = "Critic passed — pipeline complete, awaiting human review"
 
+    if upstream_error:
+        new_status = "error"
+    elif next_agent == "END":
+        new_status = "review"
+    else:
+        new_status = "running"
+
     message = f"[Supervisor] Routing decision: {reason} → {next_agent}"
 
     return {
         "next_agent": next_agent,
         "current_agent": "supervisor",
-        "status": "running" if next_agent != "END" else "review",
+        "status": new_status,
         "messages": [AIMessage(content=message)],
         "audit_trail": [
             {

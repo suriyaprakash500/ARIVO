@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from arivo.agents.graph import compiled_graph
+from arivo.api.websocket import broadcast_event
 from arivo.tools.veeva_client import list_change_controls
 
 
@@ -53,21 +54,22 @@ async def trigger_pipeline(req: TriggerRequest) -> TriggerResponse:
         "events": [],
     }
 
-    # Execute the graph
+    # Execute the graph.
+    # NOTE: astream() is used so the event loop is never blocked — LangGraph
+    # runs the (synchronous) node functions in a worker thread when driven
+    # from async context, keeping LLM calls from stalling the server.
     config = {"configurable": {"thread_id": thread_id}}
     initial_state = {"change_control_id": req.change_control_id}
 
     try:
-        final_state = None
         events = []
 
-        for event in compiled_graph.stream(initial_state, config, stream_mode="updates"):
+        async for event in compiled_graph.astream(initial_state, config, stream_mode="updates"):
             events.append(event)
             # Each event is {node_name: state_update}
             for node_name, update in event.items():
                 current_agent = update.get("current_agent", node_name)
                 # Broadcast via websocket connections
-                from arivo.api.websocket import broadcast_event
                 await broadcast_event(run_id, {
                     "agent": current_agent,
                     "status": update.get("status", "running"),
