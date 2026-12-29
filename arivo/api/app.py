@@ -27,40 +27,40 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
     )
 
-    # API routes
     app.include_router(api_router)
     app.include_router(ws_router)
 
-    # Static files
     static_dir = _FRONTEND_DIR / "static"
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-    # Templates
-    templates_dir = _FRONTEND_DIR / "templates"
-    templates = Jinja2Templates(directory=str(templates_dir))
+    templates = Jinja2Templates(directory=str(_FRONTEND_DIR / "templates"))
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
 
     @app.get("/", response_class=HTMLResponse)
     async def dashboard(request: Request) -> HTMLResponse:
-        return templates.TemplateResponse("dashboard.html", {"request": request})
+        return templates.TemplateResponse(request, "dashboard.html", {})
 
     @app.get("/pipeline/{run_id}", response_class=HTMLResponse)
     async def pipeline_view(request: Request, run_id: str) -> HTMLResponse:
-        return templates.TemplateResponse("pipeline.html", {"request": request, "run_id": run_id})
+        return templates.TemplateResponse(request, "pipeline.html", {"run_id": run_id})
 
     @app.get("/review/{run_id}", response_class=HTMLResponse)
     async def review_view(request: Request, run_id: str) -> HTMLResponse:
-        return templates.TemplateResponse("review.html", {"request": request, "run_id": run_id})
+        return templates.TemplateResponse(request, "review.html", {"run_id": run_id})
 
     @app.get("/audit/{run_id}", response_class=HTMLResponse)
     async def audit_view(request: Request, run_id: str) -> HTMLResponse:
-        return templates.TemplateResponse("audit.html", {"request": request, "run_id": run_id})
+        return templates.TemplateResponse(request, "audit.html", {"run_id": run_id})
 
     return app
 

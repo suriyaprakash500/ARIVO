@@ -18,7 +18,8 @@ class AffectedProduct(BaseModel):
     product_name: str
     dosage_form: str
     strength: str
-    nda_number: str
+    application_number: str = ""
+    nda_number: str = ""
     markets: list[str]
 
 
@@ -29,6 +30,7 @@ class DeviationRecord(BaseModel):
     batch_numbers: list[str]
     batch_disposition: str  # "Released", "Quarantined", "Rejected"
     analytical_results: dict[str, str]
+    field_alert_report: str | None = None
 
 
 class AdverseEventData(BaseModel):
@@ -47,6 +49,7 @@ class AdverseEventData(BaseModel):
     dose: str
     route: str
     indication: str
+    secondary_reactions: list[dict[str, str]] = []
 
 
 class ChangeControl(BaseModel):

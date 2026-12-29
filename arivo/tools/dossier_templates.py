@@ -1,4 +1,4 @@
-"""M4Q(R2) dossier section templates.
+"""M4Q(R2) (Step 2 draft) dossier section templates.
 
 Provides template structures for Module 2.3 (Quality Overall Summary)
 and Module 3 (Body of Data) organized by the DMCS ontology.
@@ -50,7 +50,10 @@ MODULE_3_DRUG_PRODUCT_TEMPLATE = """
 ### 3.2.P.5 — Control
 {control}
 
-### 3.2.P.7 — Storage / Container Closure
+### 3.2.P.7 — Container Closure System
+Container closure details are tracked separately or summarized alongside stability below (see 3.2.P.8).
+
+### 3.2.P.8 — Stability / Storage
 {storage}
 """
 

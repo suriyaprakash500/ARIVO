@@ -10,14 +10,15 @@
       <p>Run ID: <code style="font-family:var(--font-mono); color:var(--accent-teal);">{{ run_id }}</code></p>
     </div>
     <div style="display:flex; gap:8px;">
-      <a href="/review/{{ run_id }}" class="btn btn--secondary btn--sm">📋 Review & Sign</a>
-      <a href="/audit/{{ run_id }}" class="btn btn--secondary btn--sm">📜 Audit Trail</a>
+      <a href="/review/{{ run_id | urlencode }}" class="btn btn--secondary btn--sm">📋 Review & Sign</a>
+      <a href="/audit/{{ run_id | urlencode }}" class="btn btn--secondary btn--sm">📜 Audit Trail</a>
       <a href="/" class="btn btn--secondary btn--sm">← Dashboard</a>
     </div>
   </div>
 </div>
 
-<!-- Pipeline Graph Visualization -->
+<div id="pipeline-status-banner"></div>
+
 <div class="card" style="margin-bottom:24px;">
   <div class="pipeline-graph" id="pipeline-graph">
     <div class="pipeline-node">
@@ -52,7 +53,6 @@
   </div>
 </div>
 
-<!-- Agent Output Panels -->
 <div class="agent-outputs" id="agent-outputs">
   <div class="loading-overlay">
     <div class="loading-spinner"></div>
@@ -63,7 +63,8 @@
 
 {% block scripts %}
 <script>
-const RUN_ID = '{{ run_id }}';
+const RUN_ID = {{ run_id | tojson }};
+const ENCODED_RUN_ID = encodeURIComponent(RUN_ID);
 
 const AGENT_META = {
   supervisor: { icon: '🎯', label: 'Supervisor Agent', color: 'var(--accent-indigo)' },
@@ -76,45 +77,94 @@ const AGENT_META = {
 
 const AGENT_ORDER = ['supervisor', 'qms_extraction', 'regulatory_assessment', 'dossier_structuring', 'pv_e2b', 'critic'];
 
+let socket = null;
+
 document.addEventListener('DOMContentLoaded', async () => {
   await loadPipelineData();
+  socket = connectWebSocket(ENCODED_RUN_ID, async (event) => {
+    await loadPipelineData();
+    if (event.done) {
+      socket.close();
+    }
+  });
+  socket.addEventListener('open', () => {
+    loadPipelineData();
+  });
 });
 
 async function loadPipelineData() {
   const container = document.getElementById('agent-outputs');
   try {
-    const res = await fetch(`/api/pipeline/${RUN_ID}`);
+    const res = await fetch(`/api/pipeline/${ENCODED_RUN_ID}`);
     if (!res.ok) {
-      container.innerHTML = `<div class="empty-state"><div class="empty-state-icon">⚠</div><div class="empty-state-title">Run Not Found</div><div class="empty-state-text">Pipeline run ${RUN_ID} does not exist.</div></div>`;
+      container.innerHTML = `<div class="empty-state"><div class="empty-state-icon">⚠</div><div class="empty-state-title">Run Not Found</div><div class="empty-state-text">Pipeline run ${escapeHtml(RUN_ID)} does not exist.</div></div>`;
       return;
     }
     const data = await res.json();
+    renderStatusBanner(data);
     renderPipelineGraph(data);
     renderAgentOutputs(data);
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-state-icon">⚠</div><div class="empty-state-title">Error</div><div class="empty-state-text">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-state-icon">⚠</div><div class="empty-state-title">Error</div><div class="empty-state-text">${escapeHtml(err.message)}</div></div>`;
+  }
+}
+
+function renderStatusBanner(data) {
+  const banner = document.getElementById('pipeline-status-banner');
+  if (data.status === 'error') {
+    const detail = data.state?.error || data.state?.llm_error || 'Pipeline execution failed';
+    banner.innerHTML = `
+      <div class="card" style="border-color: var(--status-error); background: rgba(239, 68, 68, 0.08); margin-bottom: 20px; padding: 14px 18px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+          <div>
+            <div style="font-weight:700; color: var(--status-error);">Pipeline Halted With Error</div>
+            <div style="font-size:0.85rem; color: var(--text-secondary);">${escapeHtml(detail)}</div>
+          </div>
+          <span class="badge badge--error">error</span>
+        </div>
+      </div>
+    `;
+  } else if (data.status === 'running') {
+    banner.innerHTML = `
+      <div class="card" style="border-color: var(--accent-teal); margin-bottom: 20px; padding: 14px 18px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div class="loading-spinner"></div>
+          <span style="font-size:0.87rem; color: var(--text-secondary);">Pipeline executing live...</span>
+        </div>
+      </div>
+    `;
+  } else {
+    banner.innerHTML = '';
   }
 }
 
 function renderPipelineGraph(data) {
   const events = data.events || [];
   const completedAgents = new Set();
+  const erroredAgents = new Set();
 
-  // Collect completed agents from events
   events.forEach(event => {
-    Object.keys(event).forEach(nodeName => {
-      completedAgents.add(nodeName);
+    Object.entries(event).forEach(([nodeName, update]) => {
+      if (update && update.status === 'error') {
+        erroredAgents.add(nodeName);
+      } else {
+        completedAgents.add(nodeName);
+      }
     });
   });
 
   const currentAgent = data.state?.current_agent || '';
-  const nodeOrder = ['supervisor', 'qms_extraction', 'regulatory_assessment', 'dossier_structuring', 'pv_e2b', 'critic'];
+  const hasPvEvent = completedAgents.has('pv_e2b') || erroredAgents.has('pv_e2b');
+  const pvSkipped = data.status !== 'running' && !data.state?.has_adverse_event && !hasPvEvent;
 
-  nodeOrder.forEach((agent, i) => {
+  AGENT_ORDER.forEach((agent, i) => {
     const node = document.getElementById(`node-${agent}`);
     if (!node) return;
+    node.classList.remove('complete', 'active', 'error');
 
-    if (completedAgents.has(agent)) {
+    if (erroredAgents.has(agent) || (data.status === 'error' && agent === currentAgent)) {
+      node.classList.add('error');
+    } else if (completedAgents.has(agent)) {
       node.classList.add('complete');
     }
     if (agent === currentAgent && data.status === 'running') {
@@ -122,23 +172,29 @@ function renderPipelineGraph(data) {
       node.classList.remove('complete');
     }
 
-    // Edges
-    if (i < nodeOrder.length - 1) {
+    if (i < AGENT_ORDER.length - 1) {
       const edge = document.getElementById(`edge-${i + 1}`);
-      if (edge && completedAgents.has(agent)) {
-        edge.classList.add('complete');
+      if (edge) {
+        edge.classList.remove('complete');
+        edge.style.opacity = '';
+        if (completedAgents.has(agent) && !(i === 3 && pvSkipped)) {
+          edge.classList.add('complete');
+        }
       }
     }
   });
 
-  // Handle PV E2B — grey it out if no adverse event
-  if (!data.state?.has_adverse_event) {
-    const pvNode = document.getElementById('node-pv_e2b');
-    if (pvNode) {
-      pvNode.style.opacity = '0.3';
-      const label = pvNode.closest('.pipeline-node')?.querySelector('.pipeline-node-label');
-      if (label) label.style.opacity = '0.3';
-    }
+  const pvNode = document.getElementById('node-pv_e2b');
+  const pvEdge = document.getElementById('edge-4');
+  const pvLabel = pvNode?.closest('.pipeline-node')?.querySelector('.pipeline-node-label');
+  if (pvSkipped) {
+    if (pvNode) pvNode.style.opacity = '0.3';
+    if (pvLabel) pvLabel.style.opacity = '0.3';
+    if (pvEdge) pvEdge.style.opacity = '0.3';
+  } else {
+    if (pvNode) pvNode.style.opacity = '';
+    if (pvLabel) pvLabel.style.opacity = '';
+    if (pvEdge) pvEdge.style.opacity = '';
   }
 }
 
@@ -146,8 +202,8 @@ function renderAgentOutputs(data) {
   const container = document.getElementById('agent-outputs');
   const events = data.events || [];
   const agentOutputs = {};
+  const agentStatus = {};
 
-  // Collect outputs per agent
   events.forEach(event => {
     Object.entries(event).forEach(([nodeName, update]) => {
       if (!agentOutputs[nodeName]) agentOutputs[nodeName] = [];
@@ -155,28 +211,37 @@ function renderAgentOutputs(data) {
       messages.forEach(m => {
         agentOutputs[nodeName].push(m.content || '');
       });
+      if (update.status === 'error') {
+        agentStatus[nodeName] = 'error';
+      } else if (agentStatus[nodeName] !== 'error') {
+        agentStatus[nodeName] = 'complete';
+      }
     });
   });
 
-  // Render panels in order
   const panels = AGENT_ORDER
     .filter(agent => agentOutputs[agent])
     .map(agent => {
       const meta = AGENT_META[agent] || { icon: '⚙', label: agent, color: 'var(--text-muted)' };
       const output = agentOutputs[agent].join('\n\n');
-      const status = data.state?.current_agent === agent && data.status === 'running' ? 'running' : 'complete';
+      let status = agentStatus[agent] || 'complete';
+      if (data.status === 'running' && data.state?.current_agent === agent) {
+        status = 'running';
+      } else if (data.status === 'error' && (agentStatus[agent] === 'error' || agent === data.state?.current_agent)) {
+        status = 'error';
+      }
 
       return `
-        <div class="agent-panel expanded" id="panel-${agent}">
-          <div class="agent-panel-header" onclick="togglePanel('panel-${agent}')">
+        <div class="agent-panel expanded" id="panel-${escapeHtml(agent)}">
+          <div class="agent-panel-header" onclick="togglePanel('panel-${escapeHtml(agent)}')">
             <div class="agent-panel-header-left">
               <div class="agent-panel-icon" style="border-color: ${meta.color};">${meta.icon}</div>
               <div>
-                <div class="agent-panel-title">${meta.label}</div>
+                <div class="agent-panel-title">${escapeHtml(meta.label)}</div>
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px;">
-              <span class="badge badge--${status}">${status === 'running' ? '<span class="pulse-dot"></span>' : ''}${status}</span>
+              <span class="badge badge--${escapeHtml(status)}">${status === 'running' ? '<span class="pulse-dot"></span>' : ''}${escapeHtml(status)}</span>
               <span class="agent-panel-chevron">▾</span>
             </div>
           </div>
@@ -187,16 +252,15 @@ function renderAgentOutputs(data) {
       `;
     });
 
-  container.innerHTML = panels.join('');
+  let html = panels.join('');
 
-  // Add E2B XML preview if available
   if (data.state?.e2b_xml) {
-    container.innerHTML += `
+    html += `
       <div class="agent-panel expanded" id="panel-e2b-xml">
         <div class="agent-panel-header" onclick="togglePanel('panel-e2b-xml')">
           <div class="agent-panel-header-left">
             <div class="agent-panel-icon" style="border-color: #ef4444;">📋</div>
-            <div class="agent-panel-title">Generated E2B(R3) XML</div>
+            <div class="agent-panel-title">Generated Illustrative E2B(R3)-Inspired XML</div>
           </div>
           <span class="agent-panel-chevron">▾</span>
         </div>
@@ -206,6 +270,12 @@ function renderAgentOutputs(data) {
       </div>
     `;
   }
+
+  if (!html && data.status === 'running') {
+    html = '<div class="loading-overlay"><div class="loading-spinner"></div>Waiting for first agent update...</div>';
+  }
+
+  container.innerHTML = html;
 }
 </script>
 {% endblock %}

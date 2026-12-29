@@ -1,4 +1,5 @@
 {
+  "multi_change_rule": "When multiple changes are made simultaneously, the highest level change determines the overall filing requirement. Example: Level 2 (process) + Level 3 (formulation) = PAS filing.",
   "supac_ss": {
     "name": "SUPAC-SS: Nonsterile Semisolid Dosage Forms",
     "categories": {
@@ -24,19 +25,19 @@
       },
       "manufacturing_site": {
         "level_1": {
-          "description": "Site change within same contiguous campus, same equipment, same SOPs",
+          "description": "Site change within a single facility using the same equipment and SOPs",
           "filing": "Annual Report",
           "tests": ["One batch release testing"],
           "documentation": ["Updated batch records"]
         },
         "level_2": {
-          "description": "Site change to different campus, same city/region, similar equipment",
+          "description": "Site change within the same contiguous campus or adjacent city blocks using the same equipment and SOPs",
           "filing": "CBE-30",
           "tests": ["One batch release testing", "IVRT on one batch", "3-month accelerated stability"],
           "documentation": ["Site comparison table", "Equipment equivalence", "Updated specifications", "Stability protocol"]
         },
         "level_3": {
-          "description": "Site change to different city/country, or significant equipment differences",
+          "description": "Site change to a different campus, city, or country, or significant equipment differences",
           "filing": "PAS",
           "tests": ["Three batch release testing", "IVRT", "Comparative stability (6-month accelerated + long-term)", "Process validation (3 batches)"],
           "documentation": ["Complete site comparison", "Process validation protocol and report", "Equipment qualification", "Full stability data", "GMP certification"]
@@ -50,10 +51,16 @@
           "documentation": ["Updated batch records"]
         },
         "level_2": {
-          "description": "Scale change beyond 10x the pilot/bio batch",
+          "description": "Scale change beyond 10x the pilot/bio batch using same equipment design/operating principle",
           "filing": "CBE-30",
           "tests": ["Release testing", "IVRT", "3-month accelerated stability"],
           "documentation": ["Scale-up protocol", "Mixing study", "Stability data"]
+        },
+        "level_3": {
+          "description": "Scale change beyond 10x the pilot/bio batch with significant equipment design differences or potential microstructure impact",
+          "filing": "PAS",
+          "tests": ["Full release testing", "IVRT", "Rheology characterization", "Process validation (3 batches)", "12-month stability"],
+          "documentation": ["Complete scale-up validation report", "Equipment comparison", "Microstructure characterization", "Full stability data"]
         }
       },
       "manufacturing_process": {
@@ -76,28 +83,97 @@
           "documentation": ["Complete process validation", "Microstructure characterization", "Full stability data", "Bioequivalence or IVRT justification"]
         }
       }
-    },
-    "multi_change_rule": "When multiple changes are made simultaneously, the highest level change determines the overall filing requirement. Example: Level 2 (process) + Level 3 (formulation) = PAS filing."
+    }
   },
   "supac_ir": {
     "name": "SUPAC-IR: Immediate Release Solid Oral Dosage Forms",
     "note": "Simplified rules for MVP demo",
     "categories": {
       "components_composition": {
-        "level_1": { "filing": "Annual Report" },
-        "level_2": { "filing": "CBE-30" },
-        "level_3": { "filing": "PAS" }
+        "level_1": {
+          "description": "Deletion or partial deletion of color/flavor, or excipient grade change within registered specification ranges",
+          "filing": "Annual Report",
+          "tests": ["Release testing per approved specification", "Multi-point dissolution (f2 comparison where applicable)"],
+          "documentation": ["Updated batch records", "Excipient CoA comparison", "Comparative dissolution summary"]
+        },
+        "level_2": {
+          "description": "Change in technical grade of an excipient or quantitative change ≤5% w/w in excipient within allowable limits",
+          "filing": "CBE-30",
+          "tests": ["Full release testing", "Multi-point comparative dissolution profile (f2)", "Accelerated stability (3 months)"],
+          "documentation": ["Comparative dissolution report", "Stability protocol and data", "Updated specifications"]
+        },
+        "level_3": {
+          "description": "Qualitative or quantitative change >5% in excipients or change likely to have a significant impact on formulation performance",
+          "filing": "PAS",
+          "tests": ["Full release testing", "Multi-point comparative dissolution profile", "In Vivo Bioequivalence study (unless biowaiver justified)", "12-month stability commitment"],
+          "documentation": ["Complete chemistry and manufacturing review", "Bioequivalence study or waiver justification", "Full stability data"]
+        }
       },
       "manufacturing_site": {
-        "level_1": { "filing": "Annual Report" },
-        "level_2": { "filing": "CBE-0" },
-        "level_3": { "filing": "PAS" }
+        "level_1": {
+          "description": "Site change within a single facility using the same equipment, SOPs, and environmental controls",
+          "filing": "Annual Report",
+          "tests": ["One batch release testing"],
+          "documentation": ["Updated batch records", "Facility qualification confirmation"]
+        },
+        "level_2": {
+          "description": "Site change within the same contiguous campus or adjacent city blocks using the same equipment and SOPs",
+          "filing": "CBE-0",
+          "tests": ["One batch release testing", "Multi-point dissolution profile", "Stability commitment (1 batch on long-term stability)"],
+          "documentation": ["Site comparison table", "Equipment equivalence confirmation", "Updated batch records"]
+        },
+        "level_3": {
+          "description": "Site change to a different campus, city, or country, or change to different equipment design/operating principle",
+          "filing": "PAS",
+          "tests": ["Three batch release testing", "Multi-point comparative dissolution (f2)", "Process validation (3 batches)", "Stability (3 months accelerated + long-term commitment)"],
+          "documentation": ["Complete site comparison", "Process validation report", "Equipment qualification", "Stability protocol and data", "GMP certification"]
+        }
+      },
+      "scale": {
+        "level_1": {
+          "description": "Scale change up to and including 10x the size of the pilot/bio batch using same equipment operating principle",
+          "filing": "Annual Report",
+          "tests": ["Release testing", "Dissolution per registered specification"],
+          "documentation": ["Updated batch records", "Scale-up verification summary"]
+        },
+        "level_2": {
+          "description": "Scale change beyond 10x the pilot/bio batch using same equipment design and SOPs",
+          "filing": "CBE-0",
+          "tests": ["Release testing", "Multi-point comparative dissolution (f2)", "Stability commitment (1 batch on long-term stability)"],
+          "documentation": ["Scale-up batch records", "Dissolution comparison report", "Stability commitment"]
+        },
+        "level_3": {
+          "description": "Scale change beyond 10x the pilot/bio batch with different equipment design or operating principle",
+          "filing": "PAS",
+          "tests": ["Full release testing", "Multi-point comparative dissolution (f2)", "Process validation (3 batches)", "3-month accelerated stability"],
+          "documentation": ["Complete scale-up validation report", "Equipment qualification", "Stability data"]
+        }
+      },
+      "manufacturing_process": {
+        "level_1": {
+          "description": "Adjustment of process parameters or equipment within approved/validated ranges",
+          "filing": "Annual Report",
+          "tests": ["Release testing per approved specification"],
+          "documentation": ["Updated batch records"]
+        },
+        "level_2": {
+          "description": "Process parameter change outside approved ranges or equipment change of same design/operating principle",
+          "filing": "CBE-0",
+          "tests": ["Release testing", "Multi-point comparative dissolution (f2)", "1 batch long-term stability commitment"],
+          "documentation": ["Process change justification", "Equipment comparison", "Comparative dissolution report"]
+        },
+        "level_3": {
+          "description": "Change to different process or equipment design/operating principle, or change in response to a quality defect",
+          "filing": "PAS",
+          "tests": ["Full release testing", "Multi-point comparative dissolution (f2)", "In Vivo Bioequivalence (if applicable)", "Process validation (3 batches)"],
+          "documentation": ["Complete process validation report", "Root cause and CAPA documentation (if applicable)", "Full stability data"]
+        }
       }
     }
   },
   "supac_general": {
     "name": "FDA Post-Approval Changes — 21 CFR 314.70 (General / Non-SUPAC Dosage Forms)",
-    "note": "SUPAC guidances cover IR/MR solids and nonsterile semisolids only. Other dosage forms (parenteral, sterile, inhalation, etc.) and analytical method changes are classified against the general post-approval change regulations.",
+    "note": "SUPAC guidances cover IR/MR solids and nonsterile semisolids only. Other dosage forms (parenteral, sterile, inhalation, etc.), bulk drug substances, and analytical method changes are classified against the general post-approval change regulations.",
     "categories": {
       "components_composition": {
         "level_1": {
@@ -121,22 +197,42 @@
       },
       "manufacturing_site": {
         "level_1": {
-          "description": "Site change within the same contiguous campus with same equipment, processes and controls",
+          "description": "Site change within a single facility with same equipment, processes and controls",
           "filing": "Annual Report",
           "tests": ["One batch release testing"],
           "documentation": ["Updated batch records"]
         },
         "level_2": {
-          "description": "Site change to a different facility with similar equipment and no process changes",
+          "description": "Site change to a different facility on the same contiguous campus or with similar equipment and no process changes",
           "filing": "CBE-30",
           "tests": ["Release testing on one batch", "Comparative analytical profile", "3-month accelerated stability"],
           "documentation": ["Site comparison table", "Equipment equivalence assessment", "Stability protocol"]
         },
         "level_3": {
-          "description": "Site change involving different equipment design/process, new site type, or transfer in response to quality issues",
+          "description": "Site change to a different campus/city/country, involving different equipment design/process, new site type, or transfer in response to quality issues",
           "filing": "PAS",
           "tests": ["Three batch release testing", "Process validation / media fills (as applicable)", "Comparative stability (6-month accelerated + long-term)"],
           "documentation": ["Complete site comparison", "Process validation report", "Equipment qualification", "Full stability data", "GMP certification"]
+        }
+      },
+      "scale": {
+        "level_1": {
+          "description": "Scale change within validated batch-size range with same equipment and process controls",
+          "filing": "Annual Report",
+          "tests": ["Release testing per registered specification"],
+          "documentation": ["Updated batch records"]
+        },
+        "level_2": {
+          "description": "Moderate scale change beyond validated range using equivalent equipment design and operating principle",
+          "filing": "CBE-30",
+          "tests": ["Release testing", "Comparative impurity/performance profile", "3-month accelerated stability"],
+          "documentation": ["Scale-up protocol", "Process equivalency summary", "Stability protocol"]
+        },
+        "level_3": {
+          "description": "Major scale change potentially affecting critical quality attributes, sterility assurance, or requiring different equipment design",
+          "filing": "PAS",
+          "tests": ["Full release testing", "Process validation (3 batches)", "Comparative stability (6-month accelerated + long-term)"],
+          "documentation": ["Complete scale-up validation report", "Equipment qualification", "Full stability data"]
         }
       },
       "manufacturing_process": {
@@ -179,8 +275,7 @@
           "documentation": ["Complete validation package", "Rationale for new specification", "Regulatory commitment updates"]
         }
       }
-    },
-    "multi_change_rule": "When multiple changes are made simultaneously, the highest level change determines the overall filing requirement."
+    }
   },
   "filing_hierarchy": ["Annual Report", "CBE-0", "CBE-30", "PAS"]
 }

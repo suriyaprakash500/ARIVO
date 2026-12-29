@@ -1,13 +1,10 @@
-"""E2B(R3) XML validator.
-
-Validates E2B(R3) XML documents against structural and business rules.
-Uses a simplified validation approach (not full XSD) suitable for the MVP.
-"""
+"""E2B(R3) XML structural validator."""
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
-
+from datetime import datetime
 
 REQUIRED_ELEMENTS = [
     "id",
@@ -17,97 +14,97 @@ REQUIRED_ELEMENTS = [
     "controlActProcess",
 ]
 
-REQUIRED_SAFETY_REPORT_SECTIONS = [
-    "recordTarget",  # Patient data
-]
-
 FDA_RECEIVER_OID = "2.16.840.1.113883.3.989.2.1.3.12"
+_HL7_NS = {"hl7": "urn:hl7-org:v3"}
+_CREATION_TIME_RE = re.compile(r"^\d{8}(?:\d{4}|\d{6})?$")
+_CREATION_TIME_FORMATS = {8: "%Y%m%d", 12: "%Y%m%d%H%M", 14: "%Y%m%d%H%M%S"}
+
+
+def _namespaced_path(path: str) -> str:
+    return "/".join(
+        f"hl7:{part}" if part and part not in {".", ".."} else part
+        for part in path.split("/")
+    )
+
+
+def _find(parent: ET.Element, path: str, ns: dict[str, str]) -> ET.Element | None:
+    found = parent.find(path)
+    if found is not None:
+        return found
+    return parent.find(_namespaced_path(path), ns)
+
+
+def _findall(parent: ET.Element, path: str, ns: dict[str, str]) -> list[ET.Element]:
+    found = parent.findall(path)
+    if found:
+        return found
+    return parent.findall(_namespaced_path(path), ns)
+
+
+def _is_valid_creation_time(value: str) -> bool:
+    if not _CREATION_TIME_RE.match(value):
+        return False
+    fmt = _CREATION_TIME_FORMATS[len(value)]
+    try:
+        datetime.strptime(value, fmt)
+    except ValueError:
+        return False
+    return True
 
 
 def validate_e2b_xml(xml_string: str) -> dict:
-    """Validate an E2B(R3) XML string.
-
-    Returns:
-        dict with keys:
-        - valid: bool
-        - errors: list of error strings
-        - warnings: list of warning strings
-    """
     errors: list[str] = []
     warnings: list[str] = []
 
-    # 1. Well-formedness check
     try:
         root = ET.fromstring(xml_string)
     except ET.ParseError as e:
         return {"valid": False, "errors": [f"XML parse error: {e}"], "warnings": []}
 
-    # 2. Root element check
     local_name = root.tag.split("}")[-1] if "}" in root.tag else root.tag
     if local_name != "MCCI_IN200100UV01":
         errors.append(f"Expected root element MCCI_IN200100UV01, got {local_name}")
 
-    # 3. Required top-level elements
-    ns = {"hl7": "urn:hl7-org:v3"}
     for elem_name in REQUIRED_ELEMENTS:
-        # Search with and without namespace
-        found = root.find(elem_name) or root.find(f"hl7:{elem_name}", ns)
-        if found is None:
+        if _find(root, elem_name, _HL7_NS) is None:
             errors.append(f"Missing required element: {elem_name}")
 
-    # 4. Receiver OID check
-    receiver = root.find(".//receiver//id") or root.find(f".//hl7:receiver//hl7:id", ns)
-    if receiver is not None:
-        oid = receiver.get("root", "")
-        if FDA_RECEIVER_OID not in (oid, receiver.get("extension", "")):
-            warnings.append(f"Receiver OID '{oid}' does not match FDA OID ({FDA_RECEIVER_OID})")
+    receiver_id = _find(root, ".//receiver//id", _HL7_NS)
+    if receiver_id is None:
+        errors.append(f"Missing receiver id element (expected FDA OID {FDA_RECEIVER_OID})")
     else:
-        warnings.append("Could not verify receiver OID")
+        oid = receiver_id.get("root", "")
+        if oid != FDA_RECEIVER_OID:
+            errors.append(f"Receiver OID '{oid}' does not match FDA OID ({FDA_RECEIVER_OID})")
 
-    # 5. Safety report structure check
-    cap = root.find("controlActProcess") or root.find(f"hl7:controlActProcess", ns)
+    cap = _find(root, "controlActProcess", _HL7_NS)
     if cap is not None:
-        inv_event = (
-            cap.find(".//investigationEvent")
-            or cap.find(f".//hl7:investigationEvent", ns)
-        )
+        inv_event = _find(cap, ".//investigationEvent", _HL7_NS)
         if inv_event is None:
             errors.append("Missing investigationEvent in controlActProcess")
         else:
-            # Check for patient data
-            record_target = (
-                inv_event.find("recordTarget")
-                or inv_event.find(f"hl7:recordTarget", ns)
-            )
-            if record_target is None:
+            if _find(inv_event, "recordTarget", _HL7_NS) is None:
                 errors.append("Missing recordTarget (patient data) in safety report")
 
-            # Check for at least one reaction
-            components = inv_event.findall("component") or inv_event.findall(f"hl7:component", ns)
+            components = _findall(inv_event, "component", _HL7_NS)
             has_reaction = any(
-                c.find("adverseEventAssessment") is not None
-                or c.find(f"hl7:adverseEventAssessment", ns) is not None
+                _find(c, "adverseEventAssessment", _HL7_NS) is not None
                 for c in components
             )
             if not has_reaction:
                 warnings.append("No adverse event assessment (reaction) found in report")
 
-            # Check for at least one drug
             has_drug = any(
-                c.find("substanceAdministration") is not None
-                or c.find(f"hl7:substanceAdministration", ns) is not None
+                _find(c, "substanceAdministration", _HL7_NS) is not None
                 for c in components
             )
             if not has_drug:
                 warnings.append("No substance administration (drug) found in report")
-    else:
-        errors.append("Missing controlActProcess element")
 
-    # 6. Creation time format check
-    ct = root.find("creationTime") or root.find(f"hl7:creationTime", ns)
+    ct = _find(root, "creationTime", _HL7_NS)
     if ct is not None:
         ct_val = ct.get("value", "")
-        if len(ct_val) < 8:
+        if not _is_valid_creation_time(ct_val):
             errors.append(f"Invalid creationTime format: {ct_val}")
 
     return {

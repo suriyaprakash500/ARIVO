@@ -2,32 +2,42 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SUPACClassification(BaseModel):
-    change_category: str  # "Components/Composition", "Manufacturing Site", "Scale", "Process"
-    level: int  # 1, 2, or 3
-    filing_type: str  # "Annual Report", "CBE-0", "CBE-30", "PAS"
+    guidance: str
+    change_category: str
+    level: int
+    filing_type: str
     required_tests: list[str]
     documentation_required: list[str]
-    rationale: str
+    level_description: str = ""
+    multi_change_rule: str = ""
 
 
 class EMAVariation(BaseModel):
-    variation_type: str  # "Type IA", "Type IB", "Type II"
-    classification_code: str
+    variation_type: str
     description: str
-    conditions: list[str]
+    examples: list[str] = []
+
+
+class AssessmentNarrative(BaseModel):
+    gap_analysis: str = Field(
+        description="Concise regulatory gap analysis explaining the applicable guidance, classification level, required testing/documentation, special considerations, and EU variation impact when applicable."
+    )
+    strategy_summary: str = Field(
+        description="Recommended regulatory filing strategy and submission approach."
+    )
 
 
 class RegulatoryAssessment(BaseModel):
     change_control_id: str
     supac: SUPACClassification
     ema: EMAVariation | None = None
-    overall_risk: str  # "Low", "Medium", "High"
-    recommended_submission: str  # e.g. "Prior Approval Supplement (PAS)"
+    overall_risk: str
+    recommended_submission: str
     affected_ctd_sections: list[str]
-    gap_analysis: str  # AI-generated narrative
+    gap_analysis: str
     strategy_summary: str
-    citations: list[str]  # Source references for ALCOA+
+    citations: list[str]

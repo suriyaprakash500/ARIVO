@@ -1,6 +1,6 @@
 # ARIVO — System Architecture
 
-> Agentic Regulatory Intelligence & Variation Orchestrator
+> Agentic Regulatory Intelligence & Variation Orchestrator (Demonstration Prototype)
 
 ---
 
@@ -10,7 +10,7 @@ The multi-layered architecture separates concerns across User, API, Orchestratio
 
 ![System Architecture](docs/images/system_architecture.png)
 
-**Key design decision**: The Supervisor uses **deterministic routing** (not LLM-based) so that the pipeline flow is predictable, reproducible, and auditable — a requirement for GxP-regulated environments.
+**Key design decision**: The Supervisor uses **deterministic routing** (not LLM-based) so that pipeline transitions are predictable, reproducible, and halt cleanly on errors.
 
 ---
 
@@ -24,18 +24,18 @@ Each pipeline run follows a supervisor-driven loop. Agents execute sequentially 
 
 | Step | Agent | Type | Purpose |
 |------|-------|------|---------|
-| 1 | **Supervisor** | Deterministic | Route to next agent based on state |
-| 2 | **QMS Extraction** | Deterministic | Fetch change control from Veeva Vault API |
-| 3 | **Regulatory Assessment** | Hybrid | SUPAC/EMA rules (deterministic) + LLM gap analysis |
-| 4 | **Dossier Structuring** | LLM-Powered | Draft M4Q(R2) Module 2.3 + Module 3 content |
-| 5 | **PV E2B(R3)** | Deterministic | Build HL7 v3 XML *(only if adverse event detected)* |
-| 6 | **Critic** | Deterministic | Validate all outputs; loop back if issues found (max 2x) |
+| 1 | **Supervisor** | Deterministic | Route to next agent based on state; halt to `error` on upstream failure |
+| 2 | **QMS Extraction** | Deterministic | Fetch change control from mock Veeva Vault API |
+| 3 | **Regulatory Assessment** | Hybrid | SUPAC-IR / SUPAC-SS / 21 CFR 314.70 / EMA rules + LLM structured narrative |
+| 4 | **Dossier Structuring** | LLM-Powered | Draft M4Q(R2) Step 2 draft Module 2.3 + Module 3 structured content |
+| 5 | **PV E2B(R3)** | Deterministic | Build illustrative E2B(R3)-inspired HL7 v3 XML *(only if adverse event detected)* |
+| 6 | **Critic** | Deterministic | Validate all outputs; targeted retries (max 2x, then escalates to `error`) |
 
 ---
 
 ## 3. Data Flow
 
-Shows how a QMS change control is transformed through classification, AI analysis, and document generation into regulatory-ready outputs.
+Shows how a QMS change control is transformed through classification, AI analysis, and document generation into structured outputs.
 
 ![Data Flow](docs/images/data_flow_sequence.png)
 
@@ -43,11 +43,11 @@ Shows how a QMS change control is transformed through classification, AI analysi
 
 | Input | Processing | Output |
 |-------|-----------|--------|
-| Change Control (QMS) | SUPAC/EMA deterministic rules | Classification: Level, Filing Type, Variation |
-| Change description + justification | LLM (Groq llama-3.3-70b) | Gap analysis + regulatory strategy |
-| Assessment + change data | LLM with DMCS ontology | eCTD Module 2.3 + Module 3 dossier sections |
-| Adverse event data (if present) | Deterministic XML template | E2B(R3) ICSR in HL7 v3 format |
-| All agent actions | Automatic logging | ALCOA+ audit trail with citations |
+| Change Control (QMS) | Deterministic SUPAC / 21 CFR 314.70 / EMA rules | Classification: Guidance, Level, Filing Type, Variation |
+| Change context + classification | LLM (Groq `openai/gpt-oss-120b`, JSON schema) | Gap analysis + regulatory strategy |
+| Assessment + change data | LLM (Groq `openai/gpt-oss-120b`, JSON schema) | eCTD Module 2.3 + Module 3 DMCS sections |
+| Adverse event data (if present) | Deterministic XML builder | Illustrative E2B(R3)-inspired HL7 v3 XML |
+| All agent actions | Automatic in-memory logging | ALCOA+ demo audit trail with citations |
 
 ---
 
@@ -55,28 +55,28 @@ Shows how a QMS change control is transformed through classification, AI analysi
 
 | Layer | Technology | Rationale |
 |-------|-----------|-----------|
-| **Orchestration** | LangGraph (StateGraph) | Conditional routing, checkpointing, human-in-the-loop |
-| **LLM** | Groq `llama-3.3-70b-versatile` | Fast inference, open-source model |
-| **Classification** | Custom rules engine (JSON) | Deterministic, auditable, GxP-friendly |
-| **XML Generation** | Python `xml.etree.ElementTree` | Standard library, zero dependencies |
-| **API** | FastAPI + Jinja2 | Async, auto-docs, server-side rendered templates |
-| **Real-time** | WebSocket (native) | Live pipeline event streaming |
+| **Orchestration** | LangGraph `0.2+` / `1.x` (`StateGraph`) | Conditional routing, checkpointing, human-in-the-loop |
+| **LLM** | Groq `openai/gpt-oss-120b` | Fast inference with JSON schema structured output |
+| **Classification** | Custom rules engine (JSON) | Deterministic, reproducible rules |
+| **XML Generation** | Python `xml.etree.ElementTree` | Standard library, zero extra dependencies |
+| **API** | FastAPI + Jinja2 | Async HTTP `202` trigger, auto-docs, server-side templates |
+| **Real-time** | WebSocket | Live pipeline event streaming |
 | **Data Models** | Pydantic v2 | Runtime validation and serialization |
-| **Deployment** | Docker + Compose | Reproducible demo environment |
+| **Deployment** | Docker + Compose | Non-root container, healthcheck, read-only data mount |
 
 ---
 
-## 5. GxP Compliance Design
+## 5. Prototype Compliance Scope
 
-| Principle | Implementation |
-|-----------|---------------|
-| **ALCOA+ Audit Trail** | Every agent action logged with timestamp, agent ID, action type, and citations |
-| **Deterministic Classification** | SUPAC/EMA rules are JSON-based, not LLM-generated |
-| **Human-in-the-Loop** | Pipeline stops at `review` status; requires explicit e-signature to proceed |
-| **21 CFR Part 11** | Electronic signature with signer identity + ISO 8601 timestamp |
-| **Source Traceability** | Audit entries cite ICH guidelines, MedDRA codes, and API endpoints |
-| **Reflection Loop** | Critic validates all outputs; max 2 correction cycles before escalation |
-| **Separation of Concerns** | LLMs draft narrative only; structure and classification are deterministic |
+| Principle | Current Prototype Implementation |
+|-----------|----------------------------------|
+| **ALCOA+ Audit Trail** | All 9 attributes represented in an **in-memory** demo trail (not enduring GxP storage) |
+| **Deterministic Classification** | SUPAC-IR, SUPAC-SS, 21 CFR 314.70, and EMA rules are JSON-based; MR products route to 21 CFR 314.70 |
+| **Human-in-the-Loop** | Pipeline stops at `review` status; requires explicit review action |
+| **21 CFR Part 11** | **Simulated** sign-off only — not validated, no authenticated e-signature binding |
+| **E2B(R3) XML** | **Illustrative E2B(R3)-inspired** XML subset — not gateway XSD-validated |
+| **ICH M4Q(R2)** | Follows the **M4Q(R2) Step 2 draft** DMCS structure |
+| **Reflection Loop** | Critic validates all outputs; targeted retry routing capped at 2 retries before escalating to `error` |
 
 ---
 
@@ -85,36 +85,18 @@ Shows how a QMS change control is transformed through classification, AI analysi
 ```
 ARIVO/
 ├── arivo/
-│   ├── agents/           # LangGraph agent nodes
-│   │   ├── state.py      # Shared pipeline state schema
-│   │   ├── graph.py      # StateGraph compilation
-│   │   ├── supervisor.py # Deterministic router
-│   │   ├── qms_extraction.py
-│   │   ├── regulatory_assessment.py
-│   │   ├── dossier_structuring.py
-│   │   ├── pv_e2b.py
-│   │   └── critic.py
-│   ├── api/              # FastAPI server
-│   │   ├── app.py        # Application factory
-│   │   ├── routes.py     # REST endpoints
-│   │   └── websocket.py  # Live updates
+│   ├── agents/           # LangGraph agent nodes + shared LLM factory
+│   ├── api/              # FastAPI server + WebSocket manager
 │   ├── data/             # Mock fixtures & rules
-│   │   ├── mock_change_controls.json
-│   │   ├── supac_rules.json
-│   │   ├── ema_variation_rules.json
-│   │   └── meddra_sample.json
 │   ├── models/           # Pydantic schemas
 │   └── tools/            # Business logic
-│       ├── veeva_client.py
-│       ├── regulatory_rules.py
-│       ├── dossier_templates.py
-│       ├── e2b_builder.py
-│       └── e2b_validator.py
 ├── frontend/
 │   ├── templates/        # Jinja2 HTML pages
 │   └── static/           # CSS + JS
+├── tests/                # smoke_test.py + test_arivo.py
 ├── docs/images/          # Architecture diagrams
 ├── Dockerfile
 ├── docker-compose.yml
+├── pyproject.toml
 └── requirements.txt
 ```

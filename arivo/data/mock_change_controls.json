@@ -15,6 +15,7 @@
         "dosage_form": "Semisolid - Cream",
         "strength": "0.1%",
         "nda_number": "NDA-020001",
+        "application_number": "NDA-020001",
         "markets": ["US", "EU", "JP", "CA"]
       }
     ],
@@ -35,7 +36,7 @@
     "deviation": null,
     "adverse_event": null,
     "capa_references": [],
-    "attachments": ["Site_Qualification_Report_SITE-B.pdf", "Comparative_Dissolution_Study.pdf", "Stability_Protocol_Transfer.pdf"],
+    "attachments": ["Site_Qualification_Report_SITE-B.pdf", "API_Site_Comparability_Report.pdf", "Stability_Protocol_Transfer.pdf"],
     "status": "Approved",
     "created_date": "2025-06-15",
     "approved_date": "2025-07-01"
@@ -43,11 +44,11 @@
   {
     "change_control_id": "CC-2025-002",
     "title": "Minor Excipient Grade Change - Microcrystalline Cellulose",
-    "description": "Change of Microcrystalline Cellulose (MCC) grade from Avicel PH-102 to Avicel PH-102 SCG (silicified grade) for improved flow properties. The particle size distribution, moisture content, and compressibility index remain within the registered specification ranges. No impact on dissolution profile per USP <711> testing.",
+    "description": "Change of Microcrystalline Cellulose (MCC) grade from Avicel PH-102 to Avicel PH-102 SCG (Special Coarse Grade, ~150 µm) for improved flow properties. The particle size distribution, moisture content, and compressibility index remain within the registered specification ranges. No impact on dissolution profile per USP <711> testing.",
     "change_type": "Formulation",
     "change_category": "Components and Composition",
     "current_state": "Avicel PH-102 (lot-to-lot variability managed by IPC limits)",
-    "proposed_state": "Avicel PH-102 SCG (silicified grade, improved flowability)",
+    "proposed_state": "Avicel PH-102 SCG (Special Coarse Grade, ~150 µm, improved flowability)",
     "justification": "Reduce tablet weight variability during compression. Current reject rate at 2.3% due to weight variation. SCG grade expected to reduce to <0.5% based on pilot-scale data.",
     "affected_products": [
       {
@@ -56,6 +57,7 @@
         "dosage_form": "Solid Oral - Tablet",
         "strength": "500mg",
         "nda_number": "ANDA-076123",
+        "application_number": "ANDA-076123",
         "markets": ["US"]
       }
     ],
@@ -85,6 +87,7 @@
         "dosage_form": "Parenteral - Lyophilized Powder",
         "strength": "1g",
         "nda_number": "ANDA-065234",
+        "application_number": "ANDA-065234",
         "markets": ["US", "EU"]
       }
     ],
@@ -98,12 +101,13 @@
     "proposed_site": null,
     "deviation": {
       "deviation_id": "DEV-2025-0312",
-      "description": "OOS result for bacterial endotoxin in Batch INJ-2025-0847. LAL test result: 0.85 EU/mL (specification: NMT 0.50 EU/mL). Investigation confirmed thermocouple calibration drift as root cause.",
+      "description": "OOS result for bacterial endotoxin in Batch INJ-2025-0847. LAL test result: 0.85 EU/mL (Internal alert limit: NMT 0.50 EU/mL; reconstituted 100 mg/mL). Investigation confirmed thermocouple calibration drift as root cause.",
       "root_cause": "Thermocouple drift in depyrogenation tunnel causing intermittent temperature excursions below validated minimum (280°C). Calibration records showed last calibration was 45 days overdue.",
       "batch_numbers": ["INJ-2025-0847"],
-      "batch_disposition": "Rejected",
+      "batch_disposition": "Quarantined — Recall Initiated (vial administered prior to OOS confirmation)",
+      "field_alert_report": "FAR-2025-001 (21 CFR 314.81(b)(1))",
       "analytical_results": {
-        "endotoxin_lal": "0.85 EU/mL (Spec: NMT 0.50 EU/mL)",
+        "endotoxin_lal": "0.85 EU/mL (Internal alert limit: NMT 0.50 EU/mL; reconstituted 100 mg/mL)",
         "sterility": "Compliant (14-day incubation, no growth)",
         "particulate_matter": "Compliant (Sub-visible: 12 particles ≥10μm, 2 particles ≥25μm)",
         "assay": "99.2% (Spec: 95.0-105.0%)"
@@ -124,7 +128,15 @@
       "suspect_drug": "Ceftriaxone for Injection 1g",
       "dose": "1g IV once daily",
       "route": "Intravenous",
-      "indication": "Community-acquired pneumonia"
+      "indication": "Community-acquired pneumonia",
+      "secondary_reactions": [
+        {
+          "meddra_pt": "Pyrexia",
+          "meddra_code": "10037660",
+          "onset_date": "2025-06-28",
+          "outcome": "Recovered"
+        }
+      ]
     },
     "capa_references": ["CAPA-2025-027", "CAPA-2025-028"],
     "attachments": ["OOS_Investigation_Report.pdf", "RCA_Ishikawa_Diagram.pdf", "Thermocouple_Calibration_Records.pdf", "Adverse_Event_Narrative.pdf"],
@@ -148,6 +160,7 @@
         "dosage_form": "Solid Oral - Tablet",
         "strength": "5mg",
         "nda_number": "ANDA-078456",
+        "application_number": "ANDA-078456",
         "markets": ["US", "CA"]
       }
     ],

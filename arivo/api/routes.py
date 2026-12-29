@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -11,13 +13,13 @@ from pydantic import BaseModel
 
 from arivo.agents.graph import compiled_graph
 from arivo.api.websocket import broadcast_event
-from arivo.tools.veeva_client import list_change_controls
+from arivo.tools.veeva_client import list_change_controls, query_change_control
 
-
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
-# In-memory store for pipeline runs
 _pipeline_runs: dict[str, dict[str, Any]] = {}
+_tasks: set[asyncio.Task[Any]] = set()
 
 
 class TriggerRequest(BaseModel):
@@ -30,19 +32,28 @@ class TriggerResponse(BaseModel):
     message: str
 
 
+class ApproveRequest(BaseModel):
+    signer_name: str = "Regulatory Lead (Simulated)"
+    meaning: str = "Simulated review sign-off"
+
+
 @router.get("/change-controls")
 async def get_change_controls() -> list[dict[str, Any]]:
-    """List available change controls for the dashboard."""
     return list_change_controls()
 
 
-@router.post("/trigger", response_model=TriggerResponse)
+@router.post("/trigger", response_model=TriggerResponse, status_code=202)
 async def trigger_pipeline(req: TriggerRequest) -> TriggerResponse:
-    """Trigger the ARIVO pipeline for a change control ID."""
-    run_id = str(uuid.uuid4())[:8]
+    lookup = query_change_control(req.change_control_id)
+    if lookup.get("responseStatus") != "SUCCESS":
+        raise HTTPException(
+            status_code=404,
+            detail=f"Change control {req.change_control_id} not found",
+        )
+
+    run_id = str(uuid.uuid4())
     thread_id = f"arivo-{run_id}"
 
-    # Store the run
     _pipeline_runs[run_id] = {
         "run_id": run_id,
         "change_control_id": req.change_control_id,
@@ -54,22 +65,30 @@ async def trigger_pipeline(req: TriggerRequest) -> TriggerResponse:
         "events": [],
     }
 
-    # Execute the graph.
-    # NOTE: astream() is used so the event loop is never blocked — LangGraph
-    # runs the (synchronous) node functions in a worker thread when driven
-    # from async context, keeping LLM calls from stalling the server.
+    task = asyncio.create_task(_execute_pipeline(run_id, thread_id, req.change_control_id))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+    return TriggerResponse(
+        run_id=run_id,
+        status="running",
+        message=f"Pipeline started for {req.change_control_id}",
+    )
+
+
+async def _execute_pipeline(run_id: str, thread_id: str, cc_id: str) -> None:
     config = {"configurable": {"thread_id": thread_id}}
-    initial_state = {"change_control_id": req.change_control_id}
+    initial_state = {"change_control_id": cc_id}
+    run = _pipeline_runs[run_id]
+    partial_audit: list[dict[str, Any]] = []
 
     try:
-        events = []
-
         async for event in compiled_graph.astream(initial_state, config, stream_mode="updates"):
-            events.append(event)
-            # Each event is {node_name: state_update}
+            run["events"].append(_serialize_event(event))
             for node_name, update in event.items():
+                audit_entries = update.get("audit_trail") or []
+                partial_audit.extend(audit_entries)
                 current_agent = update.get("current_agent", node_name)
-                # Broadcast via websocket connections
                 await broadcast_event(run_id, {
                     "agent": current_agent,
                     "status": update.get("status", "running"),
@@ -77,98 +96,119 @@ async def trigger_pipeline(req: TriggerRequest) -> TriggerResponse:
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 })
 
-        # Get final state from checkpointer
         final_state = compiled_graph.get_state(config)
-
-        _pipeline_runs[run_id]["status"] = final_state.values.get("status", "review")
-        _pipeline_runs[run_id]["completed_at"] = datetime.now(timezone.utc).isoformat()
-        _pipeline_runs[run_id]["state"] = _serialize_state(final_state.values)
-        _pipeline_runs[run_id]["events"] = [_serialize_event(e) for e in events]
-
-    except Exception as e:
-        _pipeline_runs[run_id]["status"] = "error"
-        _pipeline_runs[run_id]["completed_at"] = datetime.now(timezone.utc).isoformat()
-        _pipeline_runs[run_id]["state"] = {"error": str(e)}
-        raise HTTPException(status_code=500, detail=f"Pipeline execution failed: {e}")
-
-    return TriggerResponse(
-        run_id=run_id,
-        status=_pipeline_runs[run_id]["status"],
-        message=f"Pipeline completed for {req.change_control_id}",
-    )
+        final_values = final_state.values if final_state else {}
+        run["status"] = final_values.get("status", "review")
+        run["completed_at"] = datetime.now(timezone.utc).isoformat()
+        run["state"] = _serialize_state(final_values)
+    except Exception:
+        logger.exception("Pipeline execution failed", extra={"run_id": run_id, "change_control_id": cc_id})
+        run["status"] = "error"
+        run["completed_at"] = datetime.now(timezone.utc).isoformat()
+        existing_state = run.get("state") or {}
+        existing_state["error"] = "Pipeline execution failed"
+        existing_state["status"] = "error"
+        existing_state.setdefault("audit_trail", partial_audit)
+        run["state"] = existing_state
+    finally:
+        await broadcast_event(run_id, {
+            "agent": "system",
+            "status": run["status"],
+            "done": True,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        })
 
 
 @router.get("/pipeline/{run_id}")
 async def get_pipeline_state(run_id: str) -> dict[str, Any]:
-    """Get the current state of a pipeline run."""
-    if run_id not in _pipeline_runs:
+    run = _pipeline_runs.get(run_id)
+    if not run:
         raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
-    return _pipeline_runs[run_id]
+    return run
 
 
 @router.get("/pipeline/{run_id}/dossier")
 async def get_dossier(run_id: str) -> dict[str, Any]:
-    """Get the generated M4Q(R2) dossier content."""
     run = _pipeline_runs.get(run_id)
     if not run:
         raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
-    state = run.get("state", {})
+    state = run.get("state") or {}
     return state.get("dossier_sections", {})
 
 
 @router.get("/pipeline/{run_id}/e2b")
 async def get_e2b_xml(run_id: str) -> dict[str, Any]:
-    """Get the generated E2B(R3) XML."""
     run = _pipeline_runs.get(run_id)
     if not run:
         raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
-    state = run.get("state", {})
+    state = run.get("state") or {}
     xml = state.get("e2b_xml", "")
     return {"xml": xml, "has_xml": bool(xml)}
 
 
 @router.get("/audit/{run_id}")
 async def get_audit_trail(run_id: str) -> list[dict[str, Any]]:
-    """Get the ALCOA+ audit trail for a pipeline run."""
     run = _pipeline_runs.get(run_id)
     if not run:
         raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
-    state = run.get("state", {})
+    state = run.get("state") or {}
     return state.get("audit_trail", [])
 
 
 @router.post("/review/{run_id}/approve")
-async def approve_pipeline(run_id: str) -> dict[str, str]:
-    """Human sign-off — simulates 21 CFR Part 11 electronic signature."""
+async def approve_pipeline(run_id: str, body: ApproveRequest | None = None) -> dict[str, str]:
     run = _pipeline_runs.get(run_id)
     if not run:
         raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
     if run["status"] != "review":
-        raise HTTPException(status_code=400, detail=f"Run {run_id} is not in review status (current: {run['status']})")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Run {run_id} is not in review status (current: {run['status']})",
+        )
+
+    signer_name = (
+        body.signer_name.strip()
+        if body and body.signer_name.strip()
+        else "Regulatory Lead (Simulated)"
+    )
+    meaning = (
+        body.meaning.strip()
+        if body and body.meaning.strip()
+        else "Simulated review sign-off"
+    )
 
     now = datetime.now(timezone.utc).isoformat()
     run["status"] = "approved"
     run["approved_at"] = now
 
-    # Add approval to audit trail
-    state = run.get("state", {})
+    state = run.get("state") or {}
     audit = state.get("audit_trail", [])
     audit.append({
         "timestamp": now,
         "agent": "human_reviewer",
         "action": "ELECTRONIC_SIGNATURE",
-        "detail": "Regulatory lead reviewed and approved the AI-generated assessment. 21 CFR Part 11 compliant e-signature applied.",
-        "signer": "Regulatory Lead (simulated)",
+        "detail": "Simulated e-signature applied (demo only — not 21 CFR Part 11 compliant).",
+        "signer": signer_name,
+        "meaning": meaning,
     })
     state["audit_trail"] = audit
     state["status"] = "approved"
+    run["state"] = state
 
-    return {"status": "approved", "message": "Pipeline approved with electronic signature.", "approved_at": now}
+    config = {"configurable": {"thread_id": run["thread_id"]}}
+    checkpoint = compiled_graph.get_state(config)
+    if checkpoint and checkpoint.values:
+        compiled_graph.update_state(config, {"status": "approved"})
+
+    return {
+        "status": "approved",
+        "message": "Simulated e-signature applied (demo only — not 21 CFR Part 11 compliant).",
+        "approved_at": now,
+    }
 
 
 @router.get("/runs")
 async def list_runs() -> list[dict[str, Any]]:
-    """List all pipeline runs."""
     return [
         {
             "run_id": r["run_id"],
@@ -182,7 +222,6 @@ async def list_runs() -> list[dict[str, Any]]:
 
 
 def _extract_message(update: dict[str, Any]) -> str:
-    """Extract the text content from a state update's messages."""
     messages = update.get("messages", [])
     if messages:
         msg = messages[-1]
@@ -191,7 +230,6 @@ def _extract_message(update: dict[str, Any]) -> str:
 
 
 def _serialize_state(state: dict[str, Any]) -> dict[str, Any]:
-    """Serialize LangGraph state to JSON-compatible dict."""
     result = {}
     for key, value in state.items():
         if key == "messages":
@@ -205,7 +243,6 @@ def _serialize_state(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _serialize_event(event: dict[str, Any]) -> dict[str, Any]:
-    """Serialize a stream event for storage."""
     result = {}
     for node_name, update in event.items():
         serialized = {}

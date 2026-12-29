@@ -1,12 +1,4 @@
-"""Critic / Reflection Node.
-
-Validates all agent outputs before human review:
-- M4Q(R2) dossier: DMCS completeness, section structure
-- E2B(R3) XML: well-formedness, required fields
-- Assessment: completeness check
-
-If issues found, signals graph to loop back for correction (max 2 loops).
-"""
+"""Critic / Reflection Node."""
 
 from __future__ import annotations
 
@@ -18,88 +10,119 @@ from langchain_core.messages import AIMessage
 from arivo.agents.state import ArivoState
 from arivo.tools.e2b_validator import validate_e2b_xml
 
+_MAX_RETRIES = 2
+
 
 def critic_node(state: ArivoState) -> dict[str, Any]:
-    """Validate all pipeline outputs and provide feedback."""
     now = datetime.now(timezone.utc).isoformat()
     feedback: list[str] = []
     reflection_count = state.get("reflection_count", 0)
 
-    # 1. Validate regulatory assessment
+    assessment_failed = False
+    dossier_failed = False
+    e2b_failed = False
+
     assessment = state.get("regulatory_assessment", {})
     if not assessment:
         feedback.append("CRITICAL: No regulatory assessment generated.")
+        assessment_failed = True
     else:
-        if not assessment.get("gap_analysis"):
-            feedback.append("WARNING: Gap analysis is empty.")
-        if not assessment.get("strategy_summary"):
-            feedback.append("WARNING: Strategy summary is empty.")
         if not assessment.get("supac"):
             feedback.append("CRITICAL: SUPAC classification missing.")
+            assessment_failed = True
+        if not (assessment.get("gap_analysis") or "").strip():
+            feedback.append("CRITICAL: Gap analysis is empty.")
+            assessment_failed = True
+        if not (assessment.get("strategy_summary") or "").strip():
+            feedback.append("CRITICAL: Strategy summary is empty.")
+            assessment_failed = True
 
-    # 2. Validate dossier sections
     dossier = state.get("dossier_sections", {})
     if not dossier:
         feedback.append("CRITICAL: No dossier sections generated.")
+        dossier_failed = True
     else:
         m23 = dossier.get("module_2_3", {})
-        if not m23.get("section_2_3_2"):
-            feedback.append("WARNING: Module 2.3.2 (Control Strategy) is empty.")
-        if not m23.get("section_2_3_4"):
-            feedback.append("WARNING: Module 2.3.4 (Development Justification) is empty.")
+        if not (m23.get("section_2_3_2") or "").strip():
+            feedback.append("CRITICAL: Module 2.3.2 (Control Strategy) is empty.")
+            dossier_failed = True
+        if not (m23.get("section_2_3_4") or "").strip():
+            feedback.append("CRITICAL: Module 2.3.4 (Development Justification) is empty.")
+            dossier_failed = True
 
         m3 = dossier.get("module_3", {})
-        for material in ["drug_substance", "drug_product"]:
+        for material in ("drug_substance", "drug_product"):
             mat = m3.get(material, {})
-            for pillar in ["description", "manufacture", "control", "storage"]:
-                if not mat.get(pillar):
-                    feedback.append(f"WARNING: Module 3 {material}.{pillar} (DMCS) is empty.")
+            for pillar in ("description", "manufacture", "control", "storage"):
+                if not (mat.get(pillar) or "").strip():
+                    feedback.append(f"CRITICAL: Module 3 {material}.{pillar} (DMCS) is empty.")
+                    dossier_failed = True
 
-        # Propagate existing compliance notes
+        for field_name in ("validation_data", "batch_analyses", "technical_reports"):
+            if not (m3.get(field_name) or "").strip():
+                feedback.append(f"CRITICAL: Module 3 {field_name} is empty.")
+                dossier_failed = True
+
         for note in dossier.get("dmcs_compliance_notes", []):
             if note not in feedback:
                 feedback.append(note)
 
-    # 3. Validate E2B XML (if applicable)
     e2b_xml = state.get("e2b_xml", "")
     if state.get("has_adverse_event") and e2b_xml:
         validation = validate_e2b_xml(e2b_xml)
         for err in validation.get("errors", []):
             feedback.append(f"E2B ERROR: {err}")
+            e2b_failed = True
         for warn in validation.get("warnings", []):
             feedback.append(f"E2B WARNING: {warn}")
     elif state.get("has_adverse_event") and not e2b_xml:
         feedback.append("CRITICAL: Adverse event detected but no E2B XML generated.")
+        e2b_failed = True
 
-    # Determine if we pass
-    critical_count = sum(1 for f in feedback if f.startswith("CRITICAL"))
-    is_pass = critical_count == 0 and reflection_count >= 1  # Allow at least one review cycle
-    # On first pass, always pass if no critical issues
-    if reflection_count == 0 and critical_count == 0:
-        is_pass = True
+    blocking_count = sum(1 for f in feedback if f.startswith(("CRITICAL", "E2B ERROR")))
+    is_pass = blocking_count == 0
 
-    # Cap reflection loops
-    if reflection_count >= 2:
-        is_pass = True
-        feedback.append("NOTE: Maximum reflection loops (2) reached. Proceeding to review.")
+    if is_pass:
+        retry_target = ""
+        status = "review"
+    elif assessment_failed:
+        retry_target = "regulatory_assessment"
+        status = "running"
+    elif e2b_failed:
+        retry_target = "pv_e2b"
+        status = "running"
+    elif dossier_failed:
+        retry_target = "dossier_structuring"
+        status = "running"
+    else:
+        retry_target = "dossier_structuring"
+        status = "running"
 
-    status = "review" if is_pass else "running"
+    if not is_pass and reflection_count >= _MAX_RETRIES:
+        status = "error"
+        retry_target = ""
+        feedback.append(
+            f"CRITICAL: Maximum reflection retries ({_MAX_RETRIES}) reached — escalating for manual review."
+        )
 
     summary_parts = [
         f"[Critic] Validation {'PASSED' if is_pass else 'FAILED'} (Reflection #{reflection_count + 1})",
-        f"Findings: {len(feedback)} items ({critical_count} critical)",
+        f"Findings: {len(feedback)} items ({blocking_count} blocking)",
     ]
-    for f in feedback:
-        summary_parts.append(f"  • {f}")
+    for item in feedback:
+        summary_parts.append(f"  • {item}")
 
     if is_pass:
-        summary_parts.append("\n✅ Pipeline outputs validated. Ready for human review and sign-off.")
+        summary_parts.append("\nPipeline outputs validated. Ready for human review and sign-off.")
+    elif status == "error":
+        summary_parts.append("\nMaximum retries reached. Escalated for manual review.")
     else:
-        summary_parts.append("\n🔄 Routing back to agents for correction.")
+        summary_parts.append(f"\nRouting back to {retry_target} for correction.")
 
     return {
         "critic_feedback": feedback,
         "critic_pass": is_pass,
+        "retry_target": retry_target,
         "reflection_count": reflection_count + 1,
         "status": status,
         "current_agent": "critic",
@@ -109,7 +132,10 @@ def critic_node(state: ArivoState) -> dict[str, Any]:
                 "timestamp": now,
                 "agent": "critic",
                 "action": "VALIDATION_COMPLETE",
-                "detail": f"Pass: {is_pass}. Items: {len(feedback)}. Critical: {critical_count}. Reflection: {reflection_count + 1}.",
+                "detail": (
+                    f"Pass: {is_pass}. Items: {len(feedback)}. Blocking: {blocking_count}. "
+                    f"Reflection: {reflection_count + 1}. Retry target: {retry_target or 'none'}."
+                ),
             }
         ],
     }

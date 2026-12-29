@@ -10,5 +10,5 @@ services:
       - PORT=8000
       - DEBUG=false
     volumes:
-      - ./arivo/data:/app/arivo/data
+      - ./arivo/data:/app/arivo/data:ro
     restart: unless-stopped

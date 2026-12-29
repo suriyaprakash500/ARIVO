@@ -1,83 +1,67 @@
-"""E2B(R3) HL7 v3 XML builder.
+"""Simplified E2B(R3)-inspired HL7 v3 XML builder.
 
-Constructs ICH E2B(R3) ICSR XML documents from structured data.
-Uses the HL7 v3 message format with proper OIDs and namespace declarations.
+Generates illustrative ICSR XML structures for demonstration purposes.
+Output is NOT validated against official ICH E2B(R3) or FDA gateway XSDs.
 """
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from xml.dom import minidom
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-# Standard OIDs
 FDA_RECEIVER_OID = "2.16.840.1.113883.3.989.2.1.3.12"
 SENDER_OID = "2.16.840.1.113883.3.989.2.1.3.1"
 HL7_NAMESPACE = "urn:hl7-org:v3"
 MEDDRA_OID = "2.16.840.1.113883.6.163"
+GENDER_CODE_SYSTEM = "2.16.840.1.113883.5.1"
+
+_DOSE_PATTERN = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Zµμ/]+)")
 
 
 def build_e2b_xml(report_data: dict) -> str:
-    """Build an E2B(R3) HL7 v3 XML document from structured report data.
-
-    Args:
-        report_data: Dictionary containing safety report fields matching
-                     the E2BReport model structure.
-
-    Returns:
-        Pretty-printed XML string.
-    """
     now = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     msg_id = str(uuid.uuid4())
 
-    # Root element — MCCI_IN200100UV01
     root = Element("MCCI_IN200100UV01")
     root.set("xmlns", HL7_NAMESPACE)
     root.set("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
     root.set("ITSVersion", "XML_1.0")
 
-    # Message ID
     _add_id(root, msg_id, SENDER_OID)
 
-    # Creation time
     creation_time = SubElement(root, "creationTime")
     creation_time.set("value", now)
 
-    # Interaction ID
     interaction_id = SubElement(root, "interactionId")
     interaction_id.set("root", "2.16.840.1.113883.1.6")
     interaction_id.set("extension", "MCCI_IN200100UV01")
 
-    # Processing code
     proc_code = SubElement(root, "processingCode")
-    proc_code.set("code", "P")  # Production
+    proc_code.set("code", "P")
 
-    # Processing mode
     proc_mode = SubElement(root, "processingModeCode")
-    proc_mode.set("code", "T")  # Current processing
+    proc_mode.set("code", "T")
 
-    # Accept ack
     accept_ack = SubElement(root, "acceptAckCode")
     accept_ack.set("code", "AL")
 
-    # --- Receiver ---
     receiver = SubElement(root, "receiver")
     receiver.set("typeCode", "RCV")
     recv_device = SubElement(receiver, "device")
     recv_device.set("classCode", "DEV")
     recv_device.set("determinerCode", "INSTANCE")
-    _add_id(recv_device, FDA_RECEIVER_OID, "2.16.840.1.113883.3.989.2.1.3.12")
+    _add_id(recv_device, "FDA", FDA_RECEIVER_OID)
 
-    # --- Sender ---
     sender = SubElement(root, "sender")
     sender.set("typeCode", "SND")
     send_device = SubElement(sender, "device")
     send_device.set("classCode", "DEV")
     send_device.set("determinerCode", "INSTANCE")
-    _add_id(send_device, SENDER_OID, "2.16.840.1.113883.3.989.2.1.3.1")
+    _add_id(send_device, "PHARMACORP", SENDER_OID)
 
-    # --- controlActProcess (contains the safety report) ---
     cap = SubElement(root, "controlActProcess")
     cap.set("classCode", "CACT")
     cap.set("moodCode", "EVN")
@@ -85,24 +69,28 @@ def build_e2b_xml(report_data: dict) -> str:
     subject = SubElement(cap, "subject")
     subject.set("typeCode", "SUBJ")
 
-    # --- investigationEvent (the ICSR) ---
     inv_event = SubElement(subject, "investigationEvent")
     inv_event.set("classCode", "INVSTG")
     inv_event.set("moodCode", "EVN")
 
-    # Case ID
     sr = report_data.get("safety_report", {})
     _add_id(inv_event, sr.get("case_id", msg_id), SENDER_OID)
 
-    # Report type code
     code = SubElement(inv_event, "code")
     code.set("code", sr.get("report_type", "1"))
     code.set("codeSystem", "2.16.840.1.113883.3.989.2.1.1.2")
 
-    # Seriousness
+    reporter_type = sr.get("reporter_type", "")
+    if reporter_type:
+        author = SubElement(inv_event, "author")
+        author.set("typeCode", "AUT")
+        assigned = SubElement(author, "assignedEntity")
+        assigned.set("classCode", "ASSIGNED")
+        reporter_code = SubElement(assigned, "code")
+        reporter_code.set("displayName", reporter_type)
+
     _add_observation(inv_event, "seriousness", sr.get("seriousness", "Non-Serious"))
 
-    # --- Patient (recordTarget) ---
     patient_data = sr.get("patient", {})
     record_target = SubElement(inv_event, "recordTarget")
     record_target.set("typeCode", "RCT")
@@ -110,26 +98,27 @@ def build_e2b_xml(report_data: dict) -> str:
     patient_role.set("classCode", "PAT")
     patient = SubElement(patient_role, "patient")
 
-    # Age
     age = patient_data.get("age")
     if age is not None:
         _add_observation_value(patient, "age", str(age), "a")
     else:
         _add_null_flavor(patient, "age")
 
-    # Sex
     admin_gender = SubElement(patient, "administrativeGenderCode")
-    sex_map = {"M": "1", "F": "2", "UNK": "0"}
-    admin_gender.set("code", sex_map.get(patient_data.get("sex", "UNK"), "0"))
+    admin_gender.set("codeSystem", GENDER_CODE_SYSTEM)
+    sex_map = {"M": "1", "F": "2"}
+    sex = patient_data.get("sex", "UNK")
+    if sex in sex_map:
+        admin_gender.set("code", sex_map[sex])
+    else:
+        admin_gender.set("nullFlavor", "UNK")
 
-    # Weight
     weight = patient_data.get("weight_kg")
     if weight is not None:
         _add_observation_value(patient, "weight", str(weight), "kg")
     else:
         _add_null_flavor(patient, "weight")
 
-    # --- Reactions (Section E) ---
     for reaction in sr.get("reactions", []):
         component = SubElement(inv_event, "component")
         component.set("typeCode", "COMP")
@@ -154,7 +143,6 @@ def build_e2b_xml(report_data: dict) -> str:
         outcome_val.set("xsi:type", "CE")
         outcome_val.set("code", _map_outcome(reaction.get("outcome", "Unknown")))
 
-    # --- Drugs ---
     for drug in sr.get("drugs", []):
         component = SubElement(inv_event, "component")
         component.set("typeCode", "COMP")
@@ -168,11 +156,31 @@ def build_e2b_xml(report_data: dict) -> str:
         drug_name = SubElement(manuf_mat, "name")
         drug_name.text = drug.get("name", "")
 
-        if drug.get("dose"):
-            dose_qty = SubElement(sub_admin, "doseQuantity")
-            dose_qty.set("value", drug["dose"])
+        batch_number = drug.get("batch_number", "")
+        if batch_number:
+            lot = SubElement(manuf_mat, "lotNumberText")
+            lot.text = batch_number
 
-        # Drug characterization (suspect/concomitant)
+        if drug.get("route"):
+            route_el = SubElement(sub_admin, "routeCode")
+            route_el.set("displayName", drug["route"])
+
+        dose = drug.get("dose", "")
+        if dose:
+            _add_dose_quantity(sub_admin, dose)
+
+        if drug.get("indication"):
+            ind_el = SubElement(sub_admin, "inboundRelationship")
+            ind_el.set("typeCode", "RSON")
+            ind_obs = SubElement(ind_el, "observation")
+            ind_obs.set("classCode", "OBS")
+            ind_obs.set("moodCode", "EVN")
+            ind_code = SubElement(ind_obs, "code")
+            ind_code.set("code", "indication")
+            ind_val = SubElement(ind_obs, "value")
+            ind_val.set("xsi:type", "CE")
+            ind_val.set("displayName", drug["indication"])
+
         char_el = SubElement(sub_admin, "inboundRelationship")
         char_el.set("typeCode", "CHAR")
         char_obs = SubElement(char_el, "observation")
@@ -180,7 +188,6 @@ def build_e2b_xml(report_data: dict) -> str:
         char_val.set("xsi:type", "CE")
         char_val.set("code", drug.get("characterization", "1"))
 
-    # --- Narrative Summary ---
     narrative = sr.get("narrative_summary", "")
     if narrative:
         component = SubElement(inv_event, "component")
@@ -189,9 +196,23 @@ def build_e2b_xml(report_data: dict) -> str:
         text = SubElement(section, "text")
         text.text = narrative
 
-    # Pretty-print
     raw_xml = tostring(root, encoding="unicode")
     return minidom.parseString(raw_xml).toprettyxml(indent="  ", encoding=None)
+
+
+def _add_dose_quantity(parent: Element, dose: str) -> None:
+    dose_qty = SubElement(parent, "doseQuantity")
+    match = _DOSE_PATTERN.match(dose)
+    if match:
+        dose_qty.set("value", match.group(1))
+        dose_qty.set("unit", match.group(2))
+        if dose[match.end():].strip():
+            original_text = SubElement(dose_qty, "originalText")
+            original_text.text = dose
+    else:
+        dose_qty.set("nullFlavor", "OTH")
+        original_text = SubElement(dose_qty, "originalText")
+        original_text.text = dose
 
 
 def _add_id(parent: Element, extension: str, root_oid: str) -> None:

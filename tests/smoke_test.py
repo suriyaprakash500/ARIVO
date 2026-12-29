@@ -1,5 +1,10 @@
 """Quick smoke test for all ARIVO components."""
+from pathlib import Path
 import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 print("=" * 60)
 print("ARIVO — Component Verification")
@@ -52,6 +57,7 @@ try:
     }
     xml = build_e2b_xml(test_report)
     validation = validate_e2b_xml(xml)
+    assert validation["valid"] is True, f"E2B validation failed: {validation['errors']}"
     print(f"[OK] E2B XML: {len(xml)} chars, valid={validation['valid']}")
     if validation["errors"]:
         print(f"     Errors: {validation['errors']}")

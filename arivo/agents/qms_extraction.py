@@ -51,8 +51,7 @@ def qms_extraction_node(state: ArivoState) -> dict[str, Any]:
 
     record = response["data"][0]
 
-    # Determine if adverse event exists
-    has_ae = record.get("adverse_event") is not None
+    has_ae = bool(record.get("adverse_event"))
 
     # Get attachments list
     attachments = veeva_client.get_attachments(cc_id)

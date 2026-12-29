@@ -1,8 +1,4 @@
-"""Supervisor / Orchestrator Agent.
-
-Central node that receives the trigger and routes tasks to specialist agents.
-Uses deterministic routing (not LLM-based) for predictable GxP workflows.
-"""
+"""Deterministic Supervisor / Orchestrator Agent."""
 
 from __future__ import annotations
 
@@ -13,22 +9,12 @@ from langchain_core.messages import AIMessage
 
 from arivo.agents.state import ArivoState
 
+_VALID_RETRY_TARGETS = frozenset({"regulatory_assessment", "dossier_structuring", "pv_e2b"})
+
 
 def supervisor_node(state: ArivoState) -> dict[str, Any]:
-    """Determine the next agent to execute based on current pipeline state.
-
-    Routing logic (deterministic):
-    1. If no QMS data extracted → route to qms_extraction
-    2. If QMS data exists but no assessment → route to regulatory_assessment
-    3. If assessment exists but no dossier → route to dossier_structuring
-    4. If adverse event exists and no E2B XML → route to pv_e2b
-    5. If all drafting complete → route to critic
-    6. If critic passed → route to END (human review)
-    7. If critic failed → route back to dossier_structuring (re-draft)
-    """
     now = datetime.now(timezone.utc).isoformat()
 
-    # Determine next agent
     has_qms = bool(state.get("qms_data"))
     has_assessment = bool(state.get("regulatory_assessment"))
     has_dossier = bool(state.get("dossier_sections"))
@@ -36,11 +22,9 @@ def supervisor_node(state: ArivoState) -> dict[str, Any]:
     has_e2b = bool(state.get("e2b_xml"))
     critic_pass = state.get("critic_pass", False)
     current = state.get("current_agent", "")
-    upstream_error = state.get("status") == "error"
+    upstream_error = state.get("status") == "error" or bool(state.get("llm_error"))
 
     if upstream_error:
-        # Terminal error state — do NOT loop back (prevents infinite
-        # qms_extraction ↔ supervisor cycles on invalid/missing data).
         next_agent = "END"
         reason = "Upstream agent reported an error — halting pipeline"
     elif not has_qms:
@@ -56,8 +40,9 @@ def supervisor_node(state: ArivoState) -> dict[str, Any]:
         next_agent = "pv_e2b"
         reason = "Adverse event detected — routing to PV E2B(R3) formatting"
     elif current == "critic" and not critic_pass:
-        next_agent = "dossier_structuring"
-        reason = "Critic found issues — routing back for correction"
+        target = state.get("retry_target", "")
+        next_agent = target if target in _VALID_RETRY_TARGETS else "dossier_structuring"
+        reason = f"Critic found blocking issues — routing back to {next_agent}"
     elif current != "critic":
         next_agent = "critic"
         reason = "All drafting complete — routing to critic for validation"
