@@ -42,9 +42,7 @@ This process is **slow, error-prone, and unscalable** — a single site change c
 
 ## The Solution
 
-ARIVO uses specialized agents with deterministic classification (for reproducibility) and LLMs (for narrative synthesis), orchestrated through a supervisor-driven LangGraph pipeline.
-
-![System Architecture](docs/images/system_architecture.png)
+ARIVO separates **deterministic control** (routing, classification, XML generation, validation) from **probabilistic drafting** (structured regulatory narratives via LLM), coordinated by a supervisor-driven LangGraph pipeline.
 
 ---
 
@@ -95,13 +93,158 @@ Every agent action is logged in memory with timestamp, agent attribution, citati
 
 ---
 
-## Architecture
+## High-Level Architecture (HLD)
 
-![Pipeline Flow](docs/images/pipeline_flow.png)
+### 1. Layered System Context
 
-![Data Flow](docs/images/data_flow_sequence.png)
+```mermaid
+flowchart TB
+    subgraph Client["Presentation Layer (Browser)"]
+        UI["Jinja2 SSR Views<br/>Dashboard · Pipeline · Review · Audit"]
+    end
 
-> See [architecture_diagram.md](architecture_diagram.md) for detailed diagrams.
+    subgraph API["API & Streaming Layer (FastAPI)"]
+        APP["App Factory & Health<br/>app.py · CORS · GET /health"]
+        ROUTES["REST Controller<br/>routes.py · 404 Guard · 202 Async Trigger"]
+        RUNNER["Background Task Runner<br/>asyncio.Task · Run Store (In-Memory)"]
+        WS["WebSocket Hub<br/>websocket.py · /ws/{run_id}"]
+    end
+
+    subgraph Orch["Orchestration Layer (LangGraph)"]
+        SUP["Deterministic Supervisor<br/>supervisor.py · Hub-and-Spoke Router"]
+        STATE[("ArivoState (TypedDict)<br/>MemorySaver Checkpointer")]
+    end
+
+    subgraph Agents["Agent Execution Layer"]
+        QMS["QMS Extraction<br/>Deterministic"]
+        REG["Regulatory Assessment<br/>Hybrid Rules + LLM"]
+        DOS["Dossier Structuring<br/>LLM JSON Schema"]
+        PV["PV E2B(R3)<br/>Conditional Deterministic"]
+        CRIT["Critic Node<br/>Validation · Max 2 Retries"]
+    end
+
+    subgraph Tools["Domain Tools & Data Layer (Read-Only Fixtures)"]
+        VEEVA["Mock Veeva Client<br/>mock_change_controls.json"]
+        RULES["Rules Engine<br/>supac_rules.json · ema_variation_rules.json"]
+        TMPL["Dossier Templates<br/>M4Q(R2) Step 2 Draft"]
+        E2B["E2B Builder & Validator<br/>meddra_sample.json"]
+    end
+
+    subgraph Ext["External AI Service"]
+        GROQ["Groq API<br/>openai/gpt-oss-120b · JSON Schema"]
+    end
+
+    UI -->|"GET / POST"| APP
+    APP --> ROUTES
+    UI <-->|"WS /ws/{run_id}"| WS
+    ROUTES -->|"202 Accepted"| RUNNER
+    RUNNER -->|"astream updates"| SUP
+    RUNNER -->|"broadcast events"| WS
+    SUP <--> STATE
+
+    SUP --> QMS
+    SUP --> REG
+    SUP --> DOS
+    SUP -->|"if adverse event"| PV
+    SUP --> CRIT
+
+    QMS --> VEEVA
+    REG --> RULES
+    REG --> GROQ
+    DOS --> TMPL
+    DOS --> GROQ
+    PV --> E2B
+    CRIT --> E2B
+
+    QMS -.-> SUP
+    REG -.-> SUP
+    DOS -.-> SUP
+    PV -.-> SUP
+    CRIT -.->|"pass → review / retry → target / cap → error"| SUP
+```
+
+### 2. Async Execution, Branching & Sign-Off Flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Browser UI
+    participant API as FastAPI routes.py
+    participant WS as WebSocket Hub
+    participant Sup as Supervisor (LangGraph)
+    participant Ag as Specialist Agents
+    participant Groq as Groq API
+    participant Crit as Critic Node
+
+    User->>UI: Click Trigger Pipeline
+    UI->>API: POST /api/trigger (change_control_id)
+    API->>API: Validate ID (404 if missing)
+    API-->>UI: 202 Accepted + run_id
+    UI->>WS: Connect /ws/{run_id}
+    UI->>API: GET /api/pipeline/{run_id} (hydrate)
+
+    loop Background asyncio.Task
+        Sup->>Ag: Route next step (deterministic)
+        opt Regulatory Assessment or Dossier
+            Ag->>Groq: Structured JSON schema call
+            Groq-->>Ag: Typed Pydantic output
+        end
+        opt Adverse event present
+            Sup->>Ag: Invoke PV E2B(R3) builder & validator
+        end
+        Ag-->>Sup: State delta + audit entry
+        API-->>WS: Broadcast node event
+        WS-->>UI: Refresh live progress
+    end
+
+    Sup->>Crit: Validate assessment, dossier & E2B XML
+    alt Blocking issue & retries < 2
+        Crit-->>Sup: Fail + retry_target
+        Sup->>Ag: Re-run failing node with feedback
+    else Retries exhausted or LLM error
+        Crit-->>Sup: status = error (no force-pass)
+    else All checks pass
+        Crit-->>Sup: status = review
+    end
+
+    API-->>WS: Final event (done = true)
+    User->>UI: Inspect dossier, XML & audit trail
+    User->>UI: Submit simulated sign-off
+    UI->>API: POST /api/review/{run_id}/approve
+    API->>API: Append audit entry + update checkpoint
+    API-->>UI: status = approved
+```
+
+### 3. Component Boundaries & Failure Semantics
+
+| Layer | Component | Responsibility | Failure / Guardrail |
+|-------|-----------|----------------|---------------------|
+| **API** | `routes.py` | Validate trigger input, run background tasks, serve run/dossier/E2B/audit JSON | Returns `404` before creating a run; preserves partial audit trail and sanitizes errors on crash |
+| **Streaming** | `websocket.py` | Push live node transitions to subscribed clients | Uses `set[WebSocket]`, snapshot iteration, and `finally` cleanup to avoid disconnect races |
+| **Orchestration** | `supervisor.py` / `graph.py` | Route state deterministically across specialist nodes | Halts immediately to `END` with `status="error"` on upstream or LLM failure |
+| **Classification** | `regulatory_rules.py` | Apply SUPAC-IR, SUPAC-SS, 21 CFR 314.70, and EMA variation rules | UTF-8 loading, word-boundary + negation matching, DS vs DP scoping, fail-closed `Manual Review` |
+| **LLM Synthesis** | `llm.py` + `assessment` / `dossier` | Generate typed gap analysis, strategy, and M4Q(R2) draft content | `with_structured_output(..., method="json_schema")`, `timeout=30`, `max_retries=2`, explicit error state |
+| **PV XML** | `e2b_builder.py` / `e2b_validator.py` | Build and structurally check illustrative E2B(R3)-inspired HL7 v3 XML | Explicit `is not None` XML lookup, strict OID & `creationTime` checks, multi-reaction encoding |
+| **Quality Gate** | `critic.py` | Verify completeness and structural validity before review | Blocks on empty DMCS/narrative or `E2B ERROR`, routes to exact `retry_target`, escalates after 2 retries |
+| **Security** | `app.py` / templates / Docker | Restrict CORS, escape UI rendering, isolate container runtime | `escapeHtml()` + `tojson`, `.dockerignore` excludes `.env`, non-root user, read-only data mount |
+
+### 4. Key Design Decisions & Tradeoffs
+
+- **Deterministic routing over LLM orchestration.** GxP-style workflows need predictable, inspectable transitions, so `supervisor.py` branches strictly on typed state flags rather than tool-calling guesses.
+- **Hybrid rules + structured LLM output.** Classification outcomes stay reproducible inside versioned JSON rules, while `openai/gpt-oss-120b` handles narrative synthesis constrained by Pydantic JSON schemas.
+- **Async `202` + WebSocket hydration.** Returning `run_id` immediately lets the UI attach to `/ws/{run_id}` mid-run while re-fetching `/api/pipeline/{run_id}` on open and completion to avoid missed-event races.
+- **Fail-closed error handling.** LLM outages, missing rule entries, and exhausted Critic retries transition cleanly to `status="error"` instead of silently shipping placeholder text for sign-off.
+- **Prototype boundaries.** Runs and audit logs remain in memory (`MemorySaver` + process dict) and e-signature / E2B XML / M4Q(R2) features are explicitly scoped as demo implementations rather than validated production GxP infrastructure.
+
+<details>
+<summary>Detailed architecture notes & static diagrams</summary>
+
+- [architecture_diagram.md](architecture_diagram.md) contains companion notes.
+- ![Pipeline Flow](docs/images/pipeline_flow.png)
+- ![Data Flow](docs/images/data_flow_sequence.png)
+- ![System Architecture](docs/images/system_architecture.png)
+
+</details>
 
 ---
 
